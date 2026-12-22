@@ -1,18 +1,27 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Activity, Clock, Footprints, ShieldAlert } from 'lucide-react'
 
-/* Preserves the original pace: 2% of the cycle every 120ms (~6s per full cycle). */
+/* Preserves the original pace: 2% of the cycle every 120ms. */
 const CYCLE_PERCENT_PER_MS = 2 / 120
 
-/* Biomechanical cycle phases */
-function getPhaseName(p: number) {
-  if (p < 15) return 'INITIAL CONTACT (HEEL STRIKE)'
-  if (p < 40) return 'MID-STANCE (FULL WEIGHT BEARING)'
-  if (p < 60) return 'TERMINAL STANCE (HEEL OFF)'
-  if (p < 75) return 'PRE-SWING (TOE OFF)'
-  return 'MID & TERMINAL SWING PHASE'
+function getPhaseName(progress: number) {
+  if (progress < 15) return 'INITIAL CONTACT (HEEL STRIKE)'
+  if (progress < 40) return 'MID-STANCE (WEIGHT BEARING)'
+  if (progress < 60) return 'TERMINAL STANCE (HEEL OFF)'
+  if (progress < 75) return 'PRE-SWING (TOE OFF)'
+  return 'MID & TERMINAL SWING'
 }
 
+/*
+ * Gait cycle instrument.
+ *
+ * The playhead is written straight to the DOM by a single rAF loop that
+ * pauses off-screen and when the tab is hidden — no React re-render per
+ * frame. Channel selection is normal React state.
+ *
+ * The waveform is a schematic of the stance/swing cycle, not measured
+ * patient data, and is labelled as such.
+ */
 export default function GaitVisual() {
   const [selectedChannel, setSelectedChannel] = useState<'all' | 'hip' | 'knee'>('all')
 
@@ -21,12 +30,6 @@ export default function GaitVisual() {
   const dotRef = useRef<SVGCircleElement>(null)
   const phaseLabelRef = useRef<HTMLSpanElement>(null)
 
-  /*
-   * The playhead is driven straight into the DOM by one requestAnimationFrame
-   * loop. It writes three attributes and one text node per frame — no React
-   * state, no re-render — and stops when the card is off-screen or the tab is
-   * hidden. Channel selection stays normal React state.
-   */
   useLayoutEffect(() => {
     const draw = (progress: number) => {
       const x = (progress / 100) * 600
@@ -52,7 +55,6 @@ export default function GaitVisual() {
 
     const tick = (now: number) => {
       if (!last) last = now
-      // Clamp the step so returning from a pause never jumps the playhead.
       const dt = Math.min(now - last, 100)
       last = now
       progress = (progress + dt * CYCLE_PERCENT_PER_MS) % 100
@@ -77,87 +79,75 @@ export default function GaitVisual() {
       else stop()
     }
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        onScreen = entry.isIntersecting
-        sync()
-      },
-      { threshold: 0 }
-    )
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting
+      sync()
+    }, { threshold: 0 })
     observer.observe(host)
 
-    const handleVisibility = () => sync()
-    document.addEventListener('visibilitychange', handleVisibility)
+    document.addEventListener('visibilitychange', sync)
     sync()
 
     return () => {
       observer.disconnect()
-      document.removeEventListener('visibilitychange', handleVisibility)
+      document.removeEventListener('visibilitychange', sync)
       stop()
     }
   }, [])
 
   return (
     <div className="gait-vis-root" ref={rootRef}>
-      {/* Background Signal Grid */}
       <div className="gait-vis-grid" />
 
-      {/* Top Telemetry Bar */}
       <div className="gait-vis-hud">
         <div className="hud-metric">
-          <Footprints size={12} style={{ color: 'var(--sage)', display: 'inline', marginRight: 4 }} />
+          <Footprints size={11} style={{ color: 'var(--sage)', display: 'inline', marginRight: 4 }} />
           <span className="hud-tag">MODALITY</span>
           <span className="hud-val">KINEMATIC GAIT CYCLE</span>
         </div>
         <div className="hud-metric">
-          <Activity size={12} style={{ color: 'var(--lime)', display: 'inline', marginRight: 4 }} />
-          <span className="hud-tag">CADENCE</span>
-          <span className="hud-val" style={{ color: 'var(--lime)' }}>114 STEPS / MIN</span>
+          <Activity size={11} style={{ color: 'var(--lime)', display: 'inline', marginRight: 4 }} />
+          <span className="hud-tag">CHANNELS</span>
+          <span className="hud-val" style={{ color: 'var(--lime)' }}>HIP · KNEE</span>
         </div>
         <div className="hud-metric">
-          <span className="hud-tag">SYMMETRY INDEX</span>
-          <span className="hud-val" style={{ color: 'var(--sage)' }}>96.8%</span>
+          <span className="hud-tag">CYCLE SPLIT</span>
+          <span className="hud-val" style={{ color: 'var(--sage)' }}>STANCE 60% · SWING 40%</span>
         </div>
       </div>
 
-      {/* Main Waveform Display */}
       <div className="gait-canvas-area">
-        <svg className="gait-waveform-svg" viewBox="0 0 600 220" preserveAspectRatio="none">
+        <svg className="gait-waveform-svg" viewBox="0 0 600 220" preserveAspectRatio="none" aria-label="Schematic gait waveform with stance and swing phases">
           <defs>
             <linearGradient id="gaitGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#B8C39A" stopOpacity="0.4" />
-              <stop offset="50%" stopColor="#D7FF72" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#B8C39A" stopOpacity="0.5" />
+              <stop offset="0%" stopColor="#FF9A7F" stopOpacity="0.4" />
+              <stop offset="50%" stopColor="#FF6A4D" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#FF9A7F" stopOpacity="0.5" />
             </linearGradient>
             <linearGradient id="gaitGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#92958A" stopOpacity="0.3" />
-              <stop offset="60%" stopColor="#B8C39A" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#92958A" stopOpacity="0.4" />
+              <stop offset="0%" stopColor="#FFB39F" stopOpacity="0.3" />
+              <stop offset="60%" stopColor="#FF8A6A" stopOpacity="0.8" />
+              <stop offset="100%" stopColor="#FFB39F" stopOpacity="0.4" />
             </linearGradient>
           </defs>
 
-          {/* Reference Grid lines */}
           <line x1="0" y1="50" x2="600" y2="50" stroke="rgba(240,239,231,0.06)" strokeWidth="1" />
           <line x1="0" y1="110" x2="600" y2="110" stroke="rgba(240,239,231,0.09)" strokeWidth="1" strokeDasharray="4 4" />
           <line x1="0" y1="170" x2="600" y2="170" stroke="rgba(240,239,231,0.06)" strokeWidth="1" />
 
-          {/* Vertical Gait Phase Dividers (0%, 60%, 100%) */}
           <line x1="0" y1="20" x2="0" y2="200" stroke="rgba(184,195,154,0.2)" strokeWidth="1" />
           <line x1="360" y1="20" x2="360" y2="200" stroke="rgba(215,255,114,0.3)" strokeWidth="1" strokeDasharray="3 3" />
           <line x1="600" y1="20" x2="600" y2="200" stroke="rgba(184,195,154,0.2)" strokeWidth="1" />
 
-          {/* Channel 1: Hip Joint Kinematics (degrees) */}
           {(selectedChannel === 'all' || selectedChannel === 'hip') && (
             <path
               d="M 0 110 C 60 40, 150 60, 240 120 C 330 180, 420 150, 510 80 C 560 50, 580 90, 600 110"
               fill="none"
               stroke="url(#gaitGrad1)"
               strokeWidth="2.2"
-              className="waveform-path"
             />
           )}
 
-          {/* Channel 2: Knee Flexion/Extension Angle */}
           {(selectedChannel === 'all' || selectedChannel === 'knee') && (
             <path
               d="M 0 130 C 50 140, 100 80, 180 85 C 260 90, 360 170, 440 160 C 520 150, 560 100, 600 130"
@@ -165,42 +155,34 @@ export default function GaitVisual() {
               stroke="url(#gaitGrad2)"
               strokeWidth="1.8"
               strokeDasharray="4 2"
-              className="waveform-path-secondary"
             />
           )}
 
-          {/* Animated Phase Tracker Line — position set imperatively by the rAF loop */}
-          <line
-            ref={playheadRef}
-            y1="10"
-            y2="210"
-            stroke="#D7FF72"
-            strokeWidth="1.5"
-            strokeOpacity="0.85"
-          />
-          <circle
-            ref={dotRef}
-            cy="110"
-            r="3.5"
-            fill="#D7FF72"
-            style={{ filter: 'drop-shadow(0 0 6px #D7FF72)' }}
-          />
+          <line ref={playheadRef} y1="10" y2="210" stroke="#FF6A4D" strokeWidth="1.5" strokeOpacity="0.9" />
+          <circle ref={dotRef} cy="110" r="3.5" fill="#FF6A4D" style={{ filter: 'drop-shadow(0 0 6px rgba(255,106,77,0.9))' }} />
 
-          {/* Phase Labels */}
-          <text x="10" y="30" fill="var(--mist)" fontSize="9" fontFamily="var(--font-mono)">
+          <text x="10" y="30" fill="var(--mist)" fontSize="10" fontFamily="var(--font-mono)">
             STANCE PHASE (60%)
           </text>
-          <text x="370" y="30" fill="var(--lime)" fontSize="9" fontFamily="var(--font-mono)">
+          <text x="370" y="30" fill="var(--lime)" fontSize="10" fontFamily="var(--font-mono)">
             SWING PHASE (40%)
           </text>
         </svg>
+      </div>
 
-        {/* Channel Selection Toggle */}
-        <div className="gait-channel-selector">
+      <div className="gait-control-strip">
+        <div className="dock-phase-indicator">
+          <Clock size={11} style={{ color: 'var(--lime)' }} />
+          <span>
+            CYCLE: <span ref={phaseLabelRef}>0% · INITIAL CONTACT (HEEL STRIKE)</span>
+          </span>
+        </div>
+        <div className="gait-channel-selector" role="group" aria-label="Waveform channel">
           <button
             type="button"
             className={`ch-btn ${selectedChannel === 'all' ? 'active' : ''}`}
             onClick={() => setSelectedChannel('all')}
+            aria-pressed={selectedChannel === 'all'}
           >
             COMBINED
           </button>
@@ -208,38 +190,32 @@ export default function GaitVisual() {
             type="button"
             className={`ch-btn ${selectedChannel === 'hip' ? 'active' : ''}`}
             onClick={() => setSelectedChannel('hip')}
+            aria-pressed={selectedChannel === 'hip'}
           >
-            SAGITTAL HIP
+            HIP
           </button>
           <button
             type="button"
             className={`ch-btn ${selectedChannel === 'knee' ? 'active' : ''}`}
             onClick={() => setSelectedChannel('knee')}
+            aria-pressed={selectedChannel === 'knee'}
           >
-            KNEE KINEMATICS
+            KNEE
           </button>
         </div>
       </div>
 
-      {/* Bottom Live Phase Dock */}
       <div className="gait-vis-dock">
         <div className="dock-left">
-          <div className="dock-phase-indicator">
-            <Clock size={12} style={{ color: 'var(--lime)' }} />
-            <span>
-              CYCLE TRACKER: <span ref={phaseLabelRef}>0% · INITIAL CONTACT (HEEL STRIKE)</span>
-            </span>
-          </div>
           <div className="dock-metrics-row">
-            <span className="dock-tag">Contact Time: <b>620 ms</b></span>
-            <span className="dock-tag">Step Width: <b>10.8 cm</b></span>
-            <span className="dock-tag">CV Analysis: <b>MediaPipe Pose + Streamlit</b></span>
+            <span className="dock-tag">Channels: <b>sagittal hip · knee flexion</b></span>
+            <span className="dock-tag">Built with: <b>Python · Streamlit</b></span>
           </div>
         </div>
         <div className="dock-right">
           <div className="upcoming-chip">
-            <ShieldAlert size={12} style={{ color: '#c2874a' }} />
-            <span>UPCOMING REPO / TEASER</span>
+            <ShieldAlert size={11} style={{ color: '#c2874a' }} />
+            <span>NO PUBLIC REPO</span>
           </div>
         </div>
       </div>

@@ -1,0 +1,9 @@
+ready true
+at 1000 issues 12
+at 1200 issues 32
+at 1400 issues 52
+at 1600 issues 72
+at 1800 issues 92
+at 2000 issues 112
+at 2200 issues 132
+DONE issues 132
